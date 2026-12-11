@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="An individual data analytics project examining reported oil spill incidents in Nigeria using NOSDRA data." />
+  <title>Nigeria Oil Spill Intelligence | Fredrick Yusuf Magaji</title>
+
+  <!-- External libraries load from their public CDNs when the dashboard is opened online. -->
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <style>
+    :root {
+      --forest: #173d32;
+      --forest-2: #245844;
+      --sage: #dfece3;
+      --sage-2: #edf4ee;
+      --ink: #172820;
+      --muted: #718078;
+      --line: #e4ebe5;
+      --paper: #f5f8f5;
+      --white: #ffffff;
+      --amber: #d58a32;
+      --red: #bd5b4b;
+      --shadow: 0 8px 26px rgba(24, 55, 39, .06);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--paper); color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button, input, select { font: inherit; }
+    .app { display: flex; min-height: 100vh; }
+    .sidebar {
+      width: 258px; flex: 0 0 258px; background: var(--forest); color: #eef6ef;
+      padding: 27px 18px; display: flex; flex-direction: column; gap: 30px;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 0 8px; }
+    .brand-mark {
+      width: 39px; height: 39px; border-radius: 12px; background: #dcebe0;
+      color: var(--forest); display: grid; place-items: center; font-weight: 900; font-size: 19px;
+    }
+    .brand strong { display: block; font-size: 13px; letter-spacing: .04em; }
+    .brand span { display: block; color: #b9cbbf; font-size: 10px; margin-top: 3px; }
+    .nav-label { color: #9fb6a7; text-transform: uppercase; letter-spacing: .13em; font-size: 10px; padding: 0 12px; margin-bottom: 8px; }
+    .nav { display: grid; gap: 5px; }
+    .nav a {
+      color: #d3e1d7; text-decoration: none; padding: 11px 12px; border-radius: 9px;
+      font-size: 13px; display: flex; gap: 11px; align-items: center;
+    }
+    .nav a.active, .nav a:hover { background: rgba(255,255,255,.12); color: white; }
+    .nav .ico { width: 18px; text-align: center; opacity: .9; }
+    .side-note {
+      margin-top: auto; border: 1px solid rgba(255,255,255,.16); border-radius: 12px;
+      padding: 14px; color: #c4d5c9; font-size: 11px; line-height: 1.6;
+    }
+    .side-note b { color: white; display: block; margin-bottom: 5px; font-size: 12px; }
+    main { min-width: 0; flex: 1; padding: 28px clamp(18px, 3vw, 42px) 36px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-bottom: 28px; }
+    .eyebrow { color: var(--forest-2); font-size: 10px; text-transform: uppercase; letter-spacing: .16em; font-weight: 800; }
+    h1 { font-size: clamp(24px, 3vw, 34px); line-height: 1.13; margin: 7px 0 8px; letter-spacing: -.04em; }
+    .subtitle { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.6; }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .status {
+      background: #fff7e9; border: 1px solid #f0dfc2; color: #946322; border-radius: 30px;
+      padding: 8px 11px; font-size: 11px; white-space: nowrap; font-weight: 700;
+    }
+    .button {
+      border: 0; border-radius: 9px; background: var(--forest); color: white; padding: 11px 15px;
+      cursor: pointer; font-size: 12px; font-weight: 700; display: inline-flex; gap: 8px; align-items: center;
+    }
+    .button:hover { background: var(--forest-2); }
+    .button.secondary { background: white; color: var(--forest); border: 1px solid var(--line); }
+    .button.secondary:hover { background: var(--sage-2); }
+    .upload-strip {
+      background: #fff; border: 1px dashed #9eb8a4; border-radius: 13px; padding: 15px 17px;
+      display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 20px;
+      box-shadow: var(--shadow);
+    }
+    .upload-copy { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .upload-icon { width: 38px; height: 38px; border-radius: 11px; background: var(--sage-2); display: grid; place-items: center; font-size: 18px; }
+    .upload-copy strong { display: block; font-size: 12px; }
+    .upload-copy small { color: var(--muted); display: block; margin-top: 4px; font-size: 11px; }
+    input[type=file] { display: none; }
+    .notice {
+      display: flex; gap: 10px; align-items: flex-start; background: #fffaf0; color: #765a2d;
+      border: 1px solid #f1e4c9; border-radius: 10px; padding: 11px 13px; font-size: 11px; line-height: 1.55; margin-bottom: 20px;
+    }
+    .section-head { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin: 25px 0 12px; }
+    .section-head h2 { margin: 0; font-size: 15px; letter-spacing: -.02em; }
+    .section-head p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; }
+    select, .search {
+      border: 1px solid var(--line); background: white; color: var(--ink); border-radius: 8px;
+      padding: 9px 11px; font-size: 11px; outline: none; min-width: 130px;
+    }
+    .kpis { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 13px; }
+    .card { background: white; border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--shadow); }
+    .kpi { padding: 17px 18px; min-height: 116px; }
+    .kpi-top { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 11px; }
+    .kpi-icon { width: 29px; height: 29px; display: grid; place-items: center; border-radius: 9px; background: var(--sage-2); color: var(--forest); }
+    .kpi-value { font-size: 27px; letter-spacing: -.05em; font-weight: 800; margin: 12px 0 3px; }
+    .kpi-foot { color: var(--muted); font-size: 10px; }
+    .grid-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+    .grid-equal { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .panel { padding: 17px 18px; min-width: 0; }
+    .panel-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 15px; }
+    .panel-title h3 { margin: 0; font-size: 13px; }
+    .panel-title p { margin: 4px 0 0; color: var(--muted); font-size: 10px; }
+    .chart-wrap { height: 245px; position: relative; }
+    .chart-wrap.short { height: 220px; }
+    #map { height: 310px; border-radius: 10px; background: #edf3ee; z-index: 1; }
+    .map-legend { color: var(--muted); font-size: 10px; margin-top: 9px; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; min-width: 760px; }
+    th { text-align: left; color: #75847b; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; padding: 11px 10px; border-bottom: 1px solid var(--line); }
+    td { padding: 12px 10px; border-bottom: 1px solid #eef2ee; font-size: 11px; color: #33443a; }
+    tbody tr:hover { background: #f8fbf8; }
+    .tag { display: inline-block; background: var(--sage-2); color: var(--forest-2); border-radius: 30px; padding: 4px 8px; font-size: 10px; }
+    .empty { color: var(--muted); text-align: center; padding: 34px 15px !important; }
+    .insight-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; }
+    .insight { padding: 15px; }
+    .insight .mini { color: var(--forest-2); font-size: 10px; text-transform: uppercase; letter-spacing: .1em; font-weight: 800; }
+    .insight h4 { margin: 8px 0 5px; font-size: 12px; }
+    .insight p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+    footer { border-top: 1px solid var(--line); margin-top: 27px; padding-top: 16px; display: flex; justify-content: space-between; gap: 15px; color: var(--muted); font-size: 10px; line-height: 1.6; }
+    .mobile-brand { display: none; }
+    @media (max-width: 1050px) {
+      .sidebar { width: 220px; flex-basis: 220px; }
+      .kpis { grid-template-columns: repeat(2,1fr); }
+    }
+    @media (max-width: 760px) {
+      .app { display: block; }
+      .sidebar { display: none; }
+      main { padding: 20px 14px 28px; }
+      .topbar { align-items: flex-start; flex-direction: column; margin-bottom: 20px; }
+      .top-actions { width: 100%; justify-content: space-between; }
+      .mobile-brand { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; color: var(--forest); font-size: 11px; font-weight: 800; }
+      .mobile-brand .brand-mark { width: 31px; height: 31px; }
+      .upload-strip { align-items: flex-start; flex-direction: column; }
+      .upload-strip .button { width: 100%; justify-content: center; }
+      .grid-2, .grid-equal { grid-template-columns: 1fr; }
+      .insight-grid { grid-template-columns: 1fr; }
+      .section-head { align-items: flex-start; flex-direction: column; }
+      .filters { width: 100%; }
+      .filters select, .filters .search { flex: 1; min-width: 0; }
+      .kpi { min-height: 108px; padding: 14px; }
+      .kpi-value { font-size: 23px; }
+      .chart-wrap { height: 230px; }
+      footer { flex-direction: column; }
+    }
+    @media (max-width: 390px) { .kpis { grid-template-columns: 1fr 1fr; gap: 8px; } .kpi-top { font-size: 10px; } }
+  </style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">N</div>
+      <div><strong>NIGERIA OIL SPILL</strong><span>INTELLIGENCE & ANALYTICS</span></div>
+    </div>
+    <div>
+      <div class="nav-label">Workspace</div>
+      <nav class="nav">
+        <a class="active" href="#overview"><span class="ico">▦</span> Overview</a>
+        <a href="#trends"><span class="ico">↗</span> Spill trends</a>
+        <a href="#causes"><span class="ico">◉</span> Reported causes</a>
+        <a href="#geography"><span class="ico">⌖</span> Geographic analysis</a>
+        <a href="#incidents"><span class="ico">☷</span> Incident records</a>
+      </nav>
+    </div>
+    <div>
+      <div class="nav-label">Project</div>
+      <nav class="nav">
+        <a href="#methodology"><span class="ico">ⓘ</span> Methodology & notes</a>
+      </nav>
+    </div>
+    <div class="side-note">
+      <b>Individual Data Analytics Project</b>
+      Developed by Fredrick Yusuf Magaji.<br />
+      Data source: NOSDRA Oil Spill Monitor.
+    </div>
+  </aside>
+
+  <main>
+    <div class="mobile-brand"><div class="brand-mark">N</div> NIGERIA OIL SPILL INTELLIGENCE</div>
+    <header class="topbar" id="overview">
+      <div>
+        <div class="eyebrow">Environmental monitoring · Nigeria</div>
+        <h1>Oil Spill Intelligence<br />& Environmental Analysis</h1>
+        <p class="subtitle">An individual data analytics project exploring reported oil-spill incidents, causes,<br class="desktop-break" /> geographical patterns and response information in Nigeria.</p>
+      </div>
+      <div class="top-actions">
+        <span class="status" id="dataStatus">● Loading dataset</span>
+        <button class="button secondary" id="resetBtn" type="button">↺ Reset filters</button>
+      </div>
+    </header>
+
+    <section class="upload-strip">
+      <div class="upload-copy">
+        <div class="upload-icon">⇧</div>
+        <div><strong>Load your NOSDRA CSV dataset</strong><small id="fileName">Embedded NOSDRA CSV dataset is loaded automatically. You can upload another CSV to replace it.</small></div>
+      </div>
+      <label class="button" for="csvFile" style="cursor:pointer">＋ Upload CSV</label>
+      <input id="csvFile" type="file" accept=".csv,text/csv" />
+    </section>
+
+    <div class="notice" id="dataNotice">
+      <span>ⓘ</span><span><b>Data integrity notice:</b> The embedded NOSDRA extract contains 10 records. Figures are calculated from this extract only. Confirm field mappings, units and coverage before drawing conclusions.</span>
+    </div>
+
+    <div class="section-head">
+      <div><h2>Executive overview</h2><p>Key indicators calculated from the currently selected records.</p></div>
+      <div class="filters">
+        <select id="yearFilter" aria-label="Filter by year"><option value="">All years</option></select>
+        <select id="stateFilter" aria-label="Filter by state"><option value="">All states</option></select>
+      </div>
+    </div>
+
+    <section class="kpis">
+      <article class="card kpi"><div class="kpi-top"><span>Reported incidents</span><span class="kpi-icon">◉</span></div><div class="kpi-value" id="incidentKpi">—</div><div class="kpi-foot">Number of records in selection</div></article>
+      <article class="card kpi"><div class="kpi-top"><span>Total spill volume</span><span class="kpi-icon">⌁</span></div><div class="kpi-value" id="volumeKpi">—</div><div class="kpi-foot" id="volumeUnit">Volume unit as supplied in CSV</div></article>
+      <article class="card kpi"><div class="kpi-top"><span>Volume recovered</span><span class="kpi-icon">↗</span></div><div class="kpi-value" id="recoveredKpi">—</div><div class="kpi-foot">Sum of recorded recovered volume</div></article>
+      <article class="card kpi"><div class="kpi-top"><span>States represented</span><span class="kpi-icon">⌖</span></div><div class="kpi-value" id="statesKpi">—</div><div class="kpi-foot">Distinct state values in selection</div></article>
+    </section>
+
+    <section id="trends">
+      <div class="section-head"><div><h2>Incident trends</h2><p>Explore how reported incidents and spill volumes vary over time.</p></div></div>
+      <div class="grid-2">
+        <article class="card panel">
+          <div class="panel-title"><div><h3>Reported incidents by year</h3><p>Count of records grouped by incident year.</p></div></div>
+          <div class="chart-wrap"><canvas id="yearChart"></canvas></div>
+        </article>
+        <article class="card panel">
+          <div class="panel-title"><div><h3>Monthly incident pattern</h3><p>Distribution by calendar month across selected records.</p></div></div>
+          <div class="chart-wrap"><canvas id="monthChart"></canvas></div>
+        </article>
+      </div>
+    </section>
+
+    <section id="causes">
+      <div class="section-head"><div><h2>Reported causes & locations</h2><p>Compare the categories and states appearing in the source records.</p></div></div>
+      <div class="grid-equal">
+        <article class="card panel">
+          <div class="panel-title"><div><h3>Reported incidents by cause</h3><p>Cause labels are taken from the uploaded file.</p></div></div>
+          <div class="chart-wrap short"><canvas id="causeChart"></canvas></div>
+        </article>
+        <article class="card panel">
+          <div class="panel-title"><div><h3>Top states by reported incidents</h3><p>Ranked by record count, not by environmental severity.</p></div></div>
+          <div class="chart-wrap short"><canvas id="stateChart"></canvas></div>
+        </article>
+      </div>
+    </section>
+
+    <section id="geography">
+      <div class="section-head"><div><h2>Geographic distribution</h2><p>Incident points will appear when usable latitude and longitude columns are detected.</p></div></div>
+      <article class="card panel">
+        <div id="map"></div>
+        <div class="map-legend" id="mapNote">Map is waiting for coordinate fields in the uploaded dataset. State-level records without coordinates will not be plotted as incident points.</div>
+      </article>
+    </section>
+
+    <section id="incidents">
+      <div class="section-head">
+        <div><h2>Incident register</h2><p>Search and inspect the records included in the current selection.</p></div>
+        <input class="search" id="tableSearch" type="search" placeholder="Search incident records…" aria-label="Search incident records" />
+      </div>
+      <article class="card panel">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>State</th><th>Location</th><th>Reported cause</th><th>Spill volume</th><th>Company</th></tr></thead>
+            <tbody id="incidentTable"><tr><td class="empty" colspan="6">Upload a CSV file to view incident records.</td></tr></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <section id="methodology">
+      <div class="section-head"><div><h2>Methodology & interpretation</h2><p>Read the results carefully and document the limits of the source data.</p></div></div>
+      <div class="insight-grid">
+        <article class="card insight"><div class="mini">01 · Source</div><h4>Reported incident records</h4><p>Use the original NOSDRA download as the primary source. Record the download date, file name, coverage period and any documentation supplied with the file.</p></article>
+        <article class="card insight"><div class="mini">02 · Data quality</div><h4>Validate before interpreting</h4><p>Check duplicates, missing values, inconsistent labels, date formats, units and coordinate validity. Do not treat blank fields as zero.</p></article>
+        <article class="card insight"><div class="mini">03 · Limitations</div><h4>Reported data is not the whole picture</h4><p>Incident counts and reported volumes do not independently measure total ecological damage, community health effects or the success of remediation.</p></article>
+      </div>
+    </section>
+
+    <footer>
+      <span>Individual project by <b>Fredrick Yusuf Magaji</b> · Nigeria Oil Spill Intelligence</span>
+      <span>Primary source intended: NOSDRA Oil Spill Monitor · <a href="https://oilspillmonitor.ng/m" target="_blank" rel="noopener" style="color:var(--forest-2)">Open source portal ↗</a></span>
+    </footer>
+  </main>
+</div>
+
+<script id="embeddedNosdraData" type="application/json">{"headers":["id","status","zonal_office","company","incident_number","incident_date","report_date","report_lag_days","jiv_date","valid_jiv_days","contaminant","estimated_qty_bbl","quantity_recovered_bbl","cause_code","cause_notes","facility_code","facility_notes","states_affected","lga","site_location_name","latitude","longitude","habitat","dq_flags"],"rows":[{"id":480341,"status":"confirmed","zonal_office":"wa","company":"Midwestern","incident_number":"UPIL/002/2026","incident_date":"2026-11-24","report_date":"2026-11-25","report_lag_days":1,"jiv_date":"2026-11-26","valid_jiv_days":2.0,"contaminant":"cr","estimated_qty_bbl":3.0,"quantity_recovered_bbl":null,"cause_code":"eqf","cause_notes":null,"facility_code":"pl","facility_notes":null,"states_affected":"DE","lga":"Ndokwa-West","site_location_name":"MWOG / UPIL PIPELINE ROW @ OBODETI COMMUNITY.","latitude":5.6573139,"longitude":6.333725,"habitat":"ss","dq_flags":"FLAG_MISSING_RECOVERY"},{"id":480342,"status":"confirmed","zonal_office":"wa","company":"RENAISSANCE","incident_number":"2026-283671","incident_date":"2026-11-22","report_date":"2026-11-22","report_lag_days":0,"jiv_date":"2026-11-26","valid_jiv_days":4.0,"contaminant":"cr","estimated_qty_bbl":3.0,"quantity_recovered_bbl":null,"cause_code":"cor","cause_notes":null,"facility_code":"pl","facility_notes":null,"states_affected":"DE","lga":"Burutu","site_location_name":"6'' SOUTH TEST BULK LINE BETWEEN YOKRI MANIFOLD 3 & 4.","latitude":5.4293083,"longitude":5.2774333,"habitat":"la,sw","dq_flags":"FLAG_MISSING_RECOVERY"},{"id":480322,"status":"confirmed","zonal_office":"wa","company":"SEPLAT","incident_number":"SEPLAT/WA/OS/19/2026","incident_date":"2026-10-30","report_date":"2026-10-30","report_lag_days":0,"jiv_date":"2026-10-31","valid_jiv_days":1.0,"contaminant":"cr","estimated_qty_bbl":150.0,"quantity_recovered_bbl":null,"cause_code":"sab","cause_notes":null,"facility_code":"fl","facility_notes":null,"states_affected":"DE","lga":"Sapele","site_location_name":"4'' WELL 27L & 28T FLOWLINE ROW","latitude":5.9202222,"longitude":5.5694278,"habitat":null,"dq_flags":"FLAG_MISSING_RECOVERY"},{"id":478340,"status":"confirmed","zonal_office":"wa","company":"RENAISSANCE","incident_number":"2026_267797","incident_date":"2026-10-30","report_date":"2026-10-30","report_lag_days":0,"jiv_date":"2026-11-03","valid_jiv_days":4.0,"contaminant":"cr","estimated_qty_bbl":0.6,"quantity_recovered_bbl":null,"cause_code":"cor","cause_notes":null,"facility_code":"fl","facility_notes":null,"states_affected":"DE","lga":"BURUTU","site_location_name":"4'' YOKRI WELL-88T FLOWLINE AT MANIFOLD-9, YOKRI.","latitude":5.4066983,"longitude":5.2345067,"habitat":"la","dq_flags":"FLAG_MISSING_RECOVERY"},{"id":478325,"status":"confirmed","zonal_office":"ph","company":"Oando","incident_number":"2026/LAR/036","incident_date":"2026-10-23","report_date":"2026-10-23","report_lag_days":0,"jiv_date":"2026-10-29","valid_jiv_days":6.0,"contaminant":"cr","estimated_qty_bbl":0.5,"quantity_recovered_bbl":null,"cause_code":"eqf","cause_notes":null,"facility_code":"pl","facility_notes":null,"states_affected":"IM","lga":"Ohaji/Egbema","site_location_name":"14\" Akri-Ebocha P line, at Mmhu community, Ohaji Egbema LGA Imo State","latitude":5.5425972,"longitude":6.7139,"habitat":"la","dq_flags":"FLAG_MISSING_RECOVERY"},{"id":478317,"status":"reviewed","zonal_office":"uy","company":"MPN","incident_number":"013 / 2026","incident_date":"2026-10-20","report_date":"2026-10-21","report_lag_days":1,"jiv_date":null,"valid_jiv_days":null,"contaminant":"cr","estimated_qty_bbl":0.00377,"quantity_recovered_bbl":null,"cause_code":"other","cause_notes":"Operations personnel were deployed to investigate the reported sheen and identify its source. The suspected source was traced to accumulated fluids within the instrumentation system. The system was drained to remove the accumulated fluids, the affected area was secured, and immediate corrective actions were implemented to prevent further release","facility_code":"other","facility_notes":"A Surfer boat crew reported a hydrocarbon sheen in the vicinity of the Enang B facility, Inim. An investigation by Operations personnel traced the suspected source to flooding and weeping from the instrumentation system associated with producing wells that had been shut in due to Low Wellhead Pressure (LWHP)","states_affected":"AK","lga":"Unknown","site_location_name":"Enang / Inim PP","latitude":4.1866667,"longitude":7.925,"habitat":"of","dq_flags":"FLAG_UNCONFIRMED_STATUS | FLAG_PARSED_OTHER_TEXT | FLAG_MISSING_RECOVERY"},{"id":480326,"status":"confirmed","zonal_office":"wa","company":"SEPLAT","incident_number":"SEPLAT/WA/OS/18/2026","incident_date":"2026-10-17","report_date":"2026-10-17","report_lag_days":0,"jiv_date":"2026-10-10","valid_jiv_days":null,"contaminant":"cr","estimated_qty_bbl":28.87,"quantity_recovered_bbl":18.87,"cause_code":"sab","cause_notes":null,"facility_code":"fl","facility_notes":null,"states_affected":"DE","lga":"Sapele","site_location_name":"4'' SAPELE WELL 12T, 4'' SAPELE WELL 27L, 4'' SAPELE WELL 28T","latitude":5.9012783,"longitude":5.5775806,"habitat":"sw","dq_flags":"FLAG_JIV_BEFORE_INCIDENT"},{"id":478279,"status":"confirmed","zonal_office":"wa","company":"RENAISSANCE","incident_number":"2026_254984","incident_date":"2026-10-14","report_date":"2026-10-14","report_lag_days":0,"jiv_date":"2026-10-15","valid_jiv_days":1.0,"contaminant":"cr","estimated_qty_bbl":0.3,"quantity_recovered_bbl":null,"cause_code":"cor","cause_notes":null,"facility_code":"other","facility_notes":"Manifold","states_affected":"DE","lga":"Burutu","site_location_name":"6'' YOKRI MANIFOLD 7 TEST BULKLINE AT YOKRI","latitude":5.4405811,"longitude":5.2565617,"habitat":"la","dq_flags":"FLAG_PARSED_OTHER_TEXT | FLAG_MISSING_RECOVERY"},{"id":478278,"status":"confirmed","zonal_office":"wa","company":"RENAISSANCE","incident_number":"2026_254931","incident_date":"2026-10-14","report_date":"2026-10-14","report_lag_days":0,"jiv_date":"2026-10-15","valid_jiv_days":1.0,"contaminant":"cr","estimated_qty_bbl":0.06,"quantity_recovered_bbl":null,"cause_code":"cor","cause_notes":null,"facility_code":"fl","facility_notes":null,"states_affected":"DE","lga":"Burutu","site_location_name":"WELL 127 TANGLE FLOWLINE AT YOKRI","latitude":5.4411736,"longitude":5.2671344,"habitat":"la","dq_flags":"FLAG_MISSING_RECOVERY"},{"id":478280,"status":"confirmed","zonal_office":"wa","company":"RENAISSANCE","incident_number":"2026_252029","incident_date":"2026-10-09","report_date":"2026-10-09","report_lag_days":0,"jiv_date":"2026-10-15","valid_jiv_days":6.0,"contaminant":"cr","estimated_qty_bbl":5.0,"quantity_recovered_bbl":null,"cause_code":"cor","cause_notes":null,"facility_code":"other","facility_notes":"Manifold","states_affected":"DE","lga":"Burutu","site_location_name":"6'' YOKRI MANIFOLD - 3 TEST BULKLINE AT SOKEBOLOU","latitude":5.4282164,"longitude":5.2836033,"habitat":"la","dq_flags":"FLAG_PARSED_OTHER_TEXT | FLAG_MISSING_RECOVERY"}]}</script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let rawRows = [], filteredRows = [], charts = {}, map, markers;
+  let fields = {};
+  const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  const aliases = {
+    date: ['incident date','incident_date','spill date','date of spill','date reported','date','occurred date','spill_date'],
+    state: ['states affected','states_affected','state','state name','spill state'],
+    location: ['site location name','site_location_name','location','community','lga','local government area','place','spill location','town'],
+    cause: ['cause code','cause_code','cause','spill cause','cause of spill','reported cause','reason'],
+    volume: ['estimated qty bbl','estimated_qty_bbl','volume','quantity spilled','spill volume','estimated volume','quantity','volume spilled','barrels'],
+    recovered: ['quantity recovered bbl','quantity_recovered_bbl','recovered','volume recovered','quantity recovered','recovered volume'],
+    company: ['company','operator','oil company','responsible party','operator name'],
+    lat: ['latitude','lat','y coordinate','gps latitude'],
+    lon: ['longitude','long','lon','lng','x coordinate','gps longitude']
+  };
+
+  function normalise(s) { return String(s ?? '').toLowerCase().trim().replace(/[_-]+/g,' ').replace(/\s+/g,' '); }
+  function detectField(headers, key) {
+    const hs = headers.map(h => ({ original: h, norm: normalise(h) }));
+    for (const alias of aliases[key]) {
+      const exact = hs.find(h => h.norm === normalise(alias));
+      if (exact) return exact.original;
+    }
+    for (const alias of aliases[key]) {
+      const partial = hs.find(h => h.norm.includes(normalise(alias)) || normalise(alias).includes(h.norm));
+      if (partial) return partial.original;
+    }
+    return '';
+  }
+  function val(row, key) { return fields[key] ? row[fields[key]] : ''; }
+  function number(v) {
+    if (v === null || v === undefined || String(v).trim() === '') return null;
+    const n = Number(String(v).replace(/,/g,'').replace(/[^\d.-]/g,''));
+    return Number.isFinite(n) ? n : null;
+  }
+  function parseDate(v) {
+    if (!v) return null;
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  function fmt(n, digits=0) {
+    return n === null || !Number.isFinite(n) ? '—' : n.toLocaleString('en-US', {maximumFractionDigits:digits});
+  }
+  function setStatus(text, ok=false) {
+    $('dataStatus').textContent = (ok ? '● ' : '● ') + text;
+    $('dataStatus').style.background = ok ? '#edf7ef' : '#fff7e9';
+    $('dataStatus').style.color = ok ? '#2b7042' : '#946322';
+    $('dataStatus').style.borderColor = ok ? '#cfe5d3' : '#f0dfc2';
+  }
+  function initMap() {
+    if (!window.L) { $('mapNote').textContent = 'Map library could not load. Check your internet connection.'; return; }
+    map = L.map('map').setView([9.2, 8.0], 6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18, attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+    markers = L.featureGroup().addTo(map);
+  }
+  function makeChart(id, type, labels, values, label, horizontal=false) {
+    if (!window.Chart) return;
+    if (charts[id]) charts[id].destroy();
+    const ctx = $(id).getContext('2d');
+    charts[id] = new Chart(ctx, {
+      type,
+      data: { labels, datasets: [{
+        label, data: values, backgroundColor: type === 'line' ? 'rgba(36,88,68,.12)' : '#6e9a7b',
+        borderColor: '#245844', borderWidth: type === 'line' ? 2 : 0,
+        borderRadius: type === 'bar' ? 5 : 0, fill: type === 'line', tension: .32,
+        pointRadius: type === 'line' ? 3 : 0
+      }]},
+      options: {
+        responsive: true, maintainAspectRatio: false, indexAxis: horizontal ? 'y' : 'x',
+        plugins: { legend: { display: false }, tooltip: { backgroundColor: '#173d32', padding: 10 } },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: '#718078', font: { size: 10 } } },
+          y: { beginAtZero: true, grid: { color: '#edf1ed' }, ticks: { color: '#718078', font: { size: 10 } } }
+        }
+      }
+    });
+  }
+  function groupCount(rows, getter, limit=12) {
+    const counts = new Map();
+    rows.forEach(r => {
+      const k = String(getter(r) ?? '').trim();
+      if (!k) return;
+      counts.set(k, (counts.get(k) || 0) + 1);
+    });
+    return [...counts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,limit);
+  }
+  function populateFilters() {
+    const years = [...new Set(rawRows.map(r => parseDate(val(r,'date'))?.getFullYear()).filter(Boolean))].sort((a,b)=>a-b);
+    const states = [...new Set(rawRows.map(r => String(val(r,'state')||'').trim()).filter(Boolean))].sort();
+    $('yearFilter').innerHTML = '<option value="">All years</option>' + years.map(y=>`<option value="${y}">${y}</option>`).join('');
+    $('stateFilter').innerHTML = '<option value="">All states</option>' + states.map(s=>`<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+  }
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function applyFilters() {
+    const year = $('yearFilter').value, state = $('stateFilter').value;
+    filteredRows = rawRows.filter(r => {
+      const d = parseDate(val(r,'date'));
+      return (!year || (d && String(d.getFullYear()) === year)) &&
+        (!state || String(val(r,'state')||'').trim() === state);
+    });
+    render();
+  }
+  function render() {
+    const rows = filteredRows;
+    $('incidentKpi').textContent = fmt(rows.length);
+    const vols = rows.map(r=>number(val(r,'volume'))).filter(v=>v!==null);
+    const recs = rows.map(r=>number(val(r,'recovered'))).filter(v=>v!==null);
+    $('volumeKpi').textContent = vols.length ? fmt(vols.reduce((a,b)=>a+b,0),2) : '—';
+    $('recoveredKpi').textContent = recs.length ? fmt(recs.reduce((a,b)=>a+b,0),2) : '—';
+    $('statesKpi').textContent = fields.state ? fmt(new Set(rows.map(r=>String(val(r,'state')).trim()).filter(Boolean)).size) : '—';
+    $('volumeUnit').textContent = vols.length ? `Sum of ${fields.volume || 'volume'} values; confirm source unit` : 'No usable volume field detected';
+
+    const years = groupCount(rows, r => parseDate(val(r,'date'))?.getFullYear()).sort((a,b)=>Number(a[0])-Number(b[0]));
+    makeChart('yearChart','bar',years.map(x=>x[0]),years.map(x=>x[1]),'Incidents');
+    const months = Array(12).fill(0);
+    rows.forEach(r=>{const d=parseDate(val(r,'date')); if(d) months[d.getMonth()]++;});
+    makeChart('monthChart','bar',monthNames,months,'Incidents');
+    const causes = fields.cause ? groupCount(rows,r=>val(r,'cause'),10) : [];
+    makeChart('causeChart','doughnut',causes.map(x=>x[0]),causes.map(x=>x[1]),'Incidents');
+    const states = fields.state ? groupCount(rows,r=>val(r,'state'),10) : [];
+    makeChart('stateChart','bar',states.map(x=>x[0]),states.map(x=>x[1]),'Incidents',true);
+
+    if (markers) {
+      markers.clearLayers();
+      let points = [];
+      rows.forEach(r=>{
+        const lat=number(val(r,'lat')), lon=number(val(r,'lon'));
+        if(lat!==null && lon!==null && lat>=-90 && lat<=90 && lon>=-180 && lon<=180) {
+          const marker=L.circleMarker([lat,lon],{radius:6,color:'#173d32',weight:1,fillColor:'#6e9a7b',fillOpacity:.8});
+          marker.bindPopup(`<b>${escapeHtml(val(r,'location') || val(r,'state') || 'Recorded incident')}</b><br>${escapeHtml(val(r,'date'))}<br>Cause: ${escapeHtml(val(r,'cause') || 'Not recorded')}`);
+          markers.addLayer(marker); points.push([lat,lon]);
+        }
+      });
+      if(points.length) { map.fitBounds(markers.getBounds().pad(.15)); $('mapNote').textContent = `${points.length.toLocaleString()} records plotted from valid coordinate pairs. Points represent reported records, not measured spill boundaries.`; }
+      else { map.setView([9.2,8.0],6); $('mapNote').textContent = 'No valid coordinate pairs found in the current selection. Confirm the detected latitude and longitude columns.'; }
+    }
+
+    const q = normalise($('tableSearch').value);
+    const shown = rows.filter(r => Object.values(r).some(v=>normalise(v).includes(q))).slice(0,100);
+    $('incidentTable').innerHTML = shown.length ? shown.map(r=>`<tr>
+      <td>${escapeHtml(val(r,'date') || '—')}</td><td><span class="tag">${escapeHtml(val(r,'state') || '—')}</span></td>
+      <td>${escapeHtml(val(r,'location') || '—')}</td><td>${escapeHtml(val(r,'cause') || '—')}</td>
+      <td>${escapeHtml(val(r,'volume') || '—')}</td><td>${escapeHtml(val(r,'company') || '—')}</td>
+    </tr>`).join('') : '<tr><td class="empty" colspan="6">No matching records found.</td></tr>';
+  }
+  function loadRows(rows, headers, sourceName) {
+    rawRows = rows.filter(r=>r && Object.values(r).some(v=>String(v??'').trim()!==''));
+    fields = {};
+    Object.keys(aliases).forEach(k=>fields[k]=detectField(headers,k));
+    if (!rawRows.length) { setStatus('No records found'); $('fileName').textContent='The CSV appears to be empty.'; return; }
+    populateFilters();
+    $('yearFilter').value=''; $('stateFilter').value='';
+    $('fileName').textContent = `${sourceName} · ${rawRows.length.toLocaleString()} records · ${headers.length} columns`;
+    setStatus('Dataset loaded',true);
+    const missing = Object.entries(fields).filter(([k,v])=>!v).map(([k])=>k);
+    $('dataNotice').innerHTML = `<span>ⓘ</span><span><b>Dataset loaded.</b> Detected fields: ${Object.entries(fields).filter(([k,v])=>v).map(([k,v])=>`${k}: <b>${escapeHtml(v)}</b>`).join(' · ') || 'No recognised fields'}${missing.length ? `<br>Not detected: ${missing.join(', ')}. Some KPIs or charts may remain blank. Check the original column headings and confirm the mapping before interpreting results.` : ''}<br><b>Coverage note:</b> This embedded extract has ${rawRows.length.toLocaleString()} records. Treat findings as descriptive of this file, not as a complete national incident count.</span>`;
+    applyFilters();
+  }
+  $('csvFile').addEventListener('change', (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    if (!window.Papa) { alert('CSV parser did not load. Check your internet connection and refresh the page.'); return; }
+    $('fileName').textContent = `Reading ${file.name}…`;
+    Papa.parse(file, {
+      header: true, skipEmptyLines: 'greedy', dynamicTyping: false,
+      complete: results => loadRows(results.data, results.meta.fields || Object.keys(results.data[0] || {}), file.name),
+      error: err => { setStatus('CSV could not be read'); $('fileName').textContent=err.message; }
+    });
+  });
+  $('yearFilter').addEventListener('change',applyFilters);
+  $('stateFilter').addEventListener('change',applyFilters);
+  $('tableSearch').addEventListener('input',render);
+  $('resetBtn').addEventListener('click',()=>{
+    $('yearFilter').value=''; $('stateFilter').value=''; $('tableSearch').value='';
+    if(rawRows.length) applyFilters();
+  });
+  initMap();
+  // Draw empty charts so the layout is clear before the real dataset is uploaded.
+  makeChart('yearChart','bar',[],[],'Incidents');
+  makeChart('monthChart','bar',monthNames,Array(12).fill(0),'Incidents');
+  makeChart('causeChart','doughnut',['Upload CSV to view'],[1],'Incidents');
+  makeChart('stateChart','bar',['Loading embedded data'],[0],'Incidents',true);
+  try {
+    const embedded = JSON.parse(document.getElementById('embeddedNosdraData').textContent);
+    loadRows(embedded.rows, embedded.headers, 'Embedded NOSDRA dataset');
+  } catch (error) {
+    setStatus('Embedded dataset could not be loaded');
+    $('fileName').textContent = 'The embedded data could not be read. You can still upload a CSV file.';
+  }
+})();
+</script>
+</body>
+</html>
